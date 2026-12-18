@@ -1,0 +1,13 @@
+# xtool settings for Contemporaries (see Package.swift and ios/BUILD-WITH-XTOOL.md).
+# Run `python3 app/build.py` first: it writes the museum page into ios/HistoryMuseum/Web/.
+version: 1
+bundleID: com.hubert.contemporaries
+product: HistoryMuseum
+infoPath: ios/xtool/Info.plist
+iconPath: ios/HistoryMuseum/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+# Copied to the top of the app, where MuseumView finds index.html and the page finds art/, ch/ and img/.
+resources:
+  - ios/HistoryMuseum/Web/index.html
+  - ios/HistoryMuseum/Web/art
+  - ios/HistoryMuseum/Web/ch
+  - ios/HistoryMuseum/Web/img

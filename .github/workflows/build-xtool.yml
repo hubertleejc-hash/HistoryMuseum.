@@ -1,0 +1,101 @@
+name: Build with xtool
+
+# Builds Contemporaries a second way: with xtool (https://xtool.sh), from Package.swift + xtool.yml,
+# instead of the Xcode project. The result is an unsigned Contemporaries-xtool.ipa (run artifact),
+# which installs with Sideloadly or with `xtool install` exactly like the usual one.
+#
+# Why a Mac runner and not Linux: xtool on Linux needs an iOS SDK made from Xcode.xip, which only
+# downloads after an Apple ID sign-in in a browser, and Apple's licence keeps Xcode on Apple computers.
+# On a Mac runner xtool simply uses the Xcode already installed. See ios/BUILD-WITH-XTOOL.md.
+# The usual build (build-ipa.yml) is unchanged and still makes the "latest" release.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - Package.swift
+      - xtool.yml
+      - ios/**
+      - .github/workflows/build-xtool.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-xtool-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  xtool:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode 27.1
+        run: |
+          XCODE=/Applications/Xcode_27.1.app
+          if [ ! -d "$XCODE" ]; then
+            echo "::error::$XCODE not found on this runner. Installed:"; ls -d /Applications/Xcode*.app
+            exit 1
+          fi
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+          swift --version
+
+      - name: Install xtool
+        run: |
+          brew install xtool-org/tap/xtool
+          xtool --help | head -3
+          brew info xtool-org/tap/xtool | head -1
+
+      - name: Build the museum page (fonts built in, pictures as files)
+        run: |
+          python3 app/build.py
+          [ -f ios/HistoryMuseum/Web/index.html ] && [ -d ios/HistoryMuseum/Web/ch ] && [ -d ios/HistoryMuseum/Web/img ] \
+            || { echo "::error::app/build.py did not write the app page"; exit 1; }
+          # xtool.yml copies Web/art; make sure it exists even if the Gallery has no files inside the app.
+          mkdir -p ios/HistoryMuseum/Web/art
+
+      - name: Build Release .ipa with xtool (no signing)
+        run: |
+          set -o pipefail
+          xtool dev build --configuration release --ipa 2>&1 | tee build-xtool.log
+          IPA=$(find xtool -maxdepth 2 -name '*.ipa' | head -1)
+          [ -n "$IPA" ] || { echo "::error::xtool made no .ipa"; find xtool -maxdepth 2; exit 1; }
+          cp "$IPA" Contemporaries-xtool.ipa
+          ls -lh Contemporaries-xtool.ipa
+
+      - name: Check what is inside the app
+        run: |
+          rm -rf check && mkdir check && (cd check && unzip -q ../Contemporaries-xtool.ipa)
+          APP=$(find check/Payload -maxdepth 1 -name '*.app' | head -1)
+          echo "App: $APP"; ls "$APP" | head -40
+          plutil -p "$APP/Info.plist"
+          NAME=$(/usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" "$APP/Info.plist")
+          ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist")
+          WHY=$(/usr/libexec/PlistBuddy -c "Print :NSLocationWhenInUseUsageDescription" "$APP/Info.plist" 2>/dev/null || true)
+          [ "$NAME" = "Contemporaries" ] || { echo "::error::Display name is '$NAME'"; exit 1; }
+          [ "$ID" = "com.hubert.contemporaries" ] || { echo "::error::Bundle id is '$ID'"; exit 1; }
+          [ -n "$WHY" ] || { echo "::error::The location permission sentence is missing"; exit 1; }
+          INSIDE=$(stat -f%z "$APP/index.html")
+          echo "Museum page inside the app: $INSIDE bytes"
+          [ "$INSIDE" -gt 1000000 ] || { echo "::error::The museum page inside the app is only $INSIDE bytes"; exit 1; }
+          ls "$APP/img/"*.jpg >/dev/null 2>&1 || { echo "::error::The story pictures (img/) are not in the app"; exit 1; }
+          [ -f "$APP/ch/all.js" ] && [ -f "$APP/ch/van-gogh.js" ] || { echo "::error::The chapters (ch/) are not in the app"; exit 1; }
+          EXE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP/Info.plist")
+          lipo -info "$APP/$EXE"
+          otool -l "$APP/$EXE" | grep -A2 LC_BUILD_VERSION | head -4
+          # Talk's Apple Intelligence must be weakly linked, or the app will not open on an iPhone 13 Pro Max.
+          if otool -L "$APP/$EXE" | grep FoundationModels; then
+            otool -l "$APP/$EXE" | grep -B1 -A3 FoundationModels | grep -q LC_LOAD_WEAK_DYLIB \
+              || { echo "::error::FoundationModels is linked strongly; the app would crash on iPhones without iOS 26"; exit 1; }
+          fi
+
+      - name: Upload Contemporaries-xtool.ipa (run artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Contemporaries-xtool-ipa
+          path: Contemporaries-xtool.ipa
+          if-no-files-found: error
+          retention-days: 30
