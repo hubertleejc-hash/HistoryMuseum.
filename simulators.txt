@@ -1,0 +1,1 @@
+Duo|02705C03-0C87-48E3-9E18-DA670F27CAE9|iPhone Duo (iOS 27.1)|platform=iOS Simulator,OS=27.1,name=iPhone Duo
