@@ -1,0 +1,3 @@
+Detected file type from extension: PNG
+Note: No display specified. Defaulting to display: 6F06606A-2E11-4B6C-81F1-A72AFE0D107C (screenID: 1, name: LCD)
+Wrote screenshot to: /Users/runner/work/HistoryMuseum./HistoryMuseum./ci-output/screenshots/iPad-12-era-renaissance-light.png
